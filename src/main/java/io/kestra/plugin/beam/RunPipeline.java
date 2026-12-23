@@ -1,11 +1,13 @@
 package io.kestra.plugin.beam;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
@@ -103,6 +105,28 @@ import lombok.experimental.SuperBuilder;
                 """
         ),
         @Example(
+            title = "Direct runner with Java SDK (needs Python 3 with `venv` support on the worker)",
+            full = true,
+            code = """
+                id: beam_direct_java
+                namespace: company.team
+
+                tasks:
+                  - id: run
+                    type: io.kestra.plugin.beam.RunPipeline
+                    sdk: JAVA
+                    beamRunner: DIRECT
+                    definition: |
+                      pipeline:
+                        type: chain
+                        transforms:
+                          - type: Create
+                            config:
+                              elements: [1,2,3]
+                          - type: LogForTesting
+                """
+        ),
+        @Example(
             title = "Flink runner with Python SDK (portable, DOCKER)",
             full = true,
             code = """
@@ -153,6 +177,7 @@ import lombok.experimental.SuperBuilder;
 public class RunPipeline extends AbstractExecScript implements io.kestra.core.models.tasks.RunnableTask<ScriptOutput> {
 
     private static final String DEFAULT_IMAGE = "apache/beam_python3.11_sdk:latest";
+    private static final String PYTHON_VENV_REQUIRED = "The Java SDK needs Python 3 with `venv` support on the Kestra worker: Beam starts a Python service to read the YAML definition, and its virtual environment could not be created. On Debian and Ubuntu, install `python3-venv` on the worker, or use `sdk: PYTHON`.";
 
     private enum ExecutionMode {
         JAVA_CLASSIC,
@@ -173,7 +198,7 @@ public class RunPipeline extends AbstractExecScript implements io.kestra.core.mo
         description = """
             Determines the execution environment.
             - **PYTHON**: Uses the Beam Python SDK. Supports Beam YAML pipelines. Requires a portable runner (like Flink or Spark) for distributed execution.
-            - **JAVA**: Uses the Beam Java SDK. Executes JAR-based pipelines.
+            - **JAVA**: Uses the Beam Java SDK, in the Kestra worker process. Beam reads the YAML definition through a Python service, so the worker needs Python 3 with `venv` support (`python3-venv` on Debian and Ubuntu) and access to PyPI on the first run.
             """
     )
     @NotNull
@@ -308,13 +333,49 @@ public class RunPipeline extends AbstractExecScript implements io.kestra.core.mo
         po.setRunner(resolveRunnerClass(runner));
 
         Pipeline p = Pipeline.create(po);
-        p.apply("yaml", YamlTransform.source(yaml));
+        try {
+            p.apply("yaml", YamlTransform.source(yaml));
+        } catch (RuntimeException e) {
+            throw explainPythonFailure(e, RunPipeline::canCreatePythonVenv);
+        }
 
         PipelineResult result = p.run();
         result.waitUntilFinish();
 
         publishMetrics(runContext, result.metrics().queryMetrics(MetricsFilter.builder().build()));
         return ScriptOutput.builder().exitCode(0).build();
+    }
+
+    // Returns the failure itself unless it is Beam's Python bootstrap error and the worker cannot create a venv.
+    static RuntimeException explainPythonFailure(RuntimeException failure, BooleanSupplier canCreateVenv) {
+        String message = failure.getMessage();
+        if (message == null
+            || !(message.startsWith("Python bootstrap failed") || message.startsWith("Unable to find a suitable Python executable"))) {
+            return failure;
+        }
+        if (canCreateVenv.getAsBoolean()) {
+            return failure;
+        }
+        return new IllegalStateException(PYTHON_VENV_REQUIRED, failure);
+    }
+
+    // Debian and Ubuntu ship `venv` without `ensurepip` until python3-venv is installed.
+    private static boolean canCreatePythonVenv() {
+        for (String python : List.of("python3", "python")) {
+            try {
+                var process = new ProcessBuilder(python, "-c", "import ensurepip, venv")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+                return process.waitFor() == 0;
+            } catch (IOException e) {
+                // this executable does not start, try the next one
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return true;
+            }
+        }
+        return false;
     }
 
     // No shell on this path: values are passed to Beam as they are.

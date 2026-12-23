@@ -54,7 +54,7 @@
 
 ## Apache Beam Tasks
 
-`RunPipeline` executes Beam YAML pipelines inline or from a file, forwards Beam counters, distributions, and gauges into Kestra metrics, and can target Direct, Flink, Spark, or Dataflow runners with the Java or Python SDK.
+`RunPipeline` executes Beam YAML pipelines inline or from a file, forwards Beam counters, distributions, and gauges into Kestra metrics, and can target Direct, Flink, Spark, or Dataflow runners with the Java or Python SDK. The Java SDK needs Python 3 with `venv` support (`python3-venv` on Debian and Ubuntu) on the Kestra worker.
 
 ```yaml
 id: beam-direct

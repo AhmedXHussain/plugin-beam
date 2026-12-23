@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 
 import org.apache.beam.runners.dataflow.options.DataflowPipelineOptions;
 import org.apache.beam.runners.flink.FlinkPipelineOptions;
@@ -42,6 +43,7 @@ import jakarta.inject.Named;
 import jakarta.validation.Validator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -211,6 +213,47 @@ class RunPipelineTest {
         assertEquals("gs://my-bucket/tmp", options.getTempLocation());
         assertEquals(5, options.getMaxNumWorkers());
         assertEquals("it's a job, with a=b", options.getAppName());
+    }
+
+    @Test
+    void bootstrapFailureWithoutVenvSupportIsExplained() {
+        var failure = new RuntimeException("Python bootstrap failed with error 1, see logs");
+
+        var explained = RunPipeline.explainPythonFailure(failure, () -> false);
+
+        assertTrue(explained instanceof IllegalStateException);
+        assertTrue(explained.getMessage().contains("python3-venv"));
+        assertSame(failure, explained.getCause());
+    }
+
+    @Test
+    void missingPythonExecutableWithoutVenvSupportIsExplained() {
+        var failure = new RuntimeException("Unable to find a suitable Python executable");
+
+        var explained = RunPipeline.explainPythonFailure(failure, () -> false);
+
+        assertTrue(explained instanceof IllegalStateException);
+        assertTrue(explained.getMessage().contains("python3-venv"));
+        assertSame(failure, explained.getCause());
+    }
+
+    @Test
+    void bootstrapFailureWithVenvAvailableKeepsTheOriginalException() {
+        var failure = new RuntimeException("Python bootstrap failed with error 1, see logs");
+
+        assertSame(failure, RunPipeline.explainPythonFailure(failure, () -> true));
+    }
+
+    @Test
+    void unrelatedOrNullMessageFailuresAreNotExplainedAndDoNotCheckVenv() {
+        BooleanSupplier mustNotBeCalled = () -> {
+            throw new AssertionError("venv must not be checked for this failure");
+        };
+        var unrelated = new RuntimeException("pipeline exploded");
+        var nullMessage = new RuntimeException((String) null);
+
+        assertSame(unrelated, RunPipeline.explainPythonFailure(unrelated, mustNotBeCalled));
+        assertSame(nullMessage, RunPipeline.explainPythonFailure(nullMessage, mustNotBeCalled));
     }
 
     @Test
