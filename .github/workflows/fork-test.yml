@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        packages: ['python3', 'python3 python3-venv']
+        packages: ['python3 python3-venv']
     steps:
       - run: |
           apt-get update -qq
@@ -50,4 +50,4 @@ jobs:
           chmod +x gradlew
           ./gradlew test --tests '*TmpJavaSdkRealRunTest' --console=plain
       - if: always()
-        run: grep -hE 'REALRUN|LogForTesting|<testsuite ' build/test-results/test/*.xml | cut -c1-700
+        run: grep -hE 'REALRUN|<testsuite ' build/test-results/test/*.xml | cut -c1-700
