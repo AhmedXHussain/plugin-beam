@@ -310,6 +310,35 @@ class RunPipelineTest {
     }
 
     @Test
+    void javaSdkWithDirectRunnerIsRefused() throws Exception {
+        var task = RunPipeline.builder()
+            .id(IdUtils.create())
+            .type(RunPipeline.class.getName())
+            .sdk(Property.ofValue(BeamSDK.JAVA))
+            .beamRunner(Property.ofValue(BeamRunner.DIRECT))
+            .definition(Property.ofValue("pipeline:\n  type: chain\n  transforms:\n    - type: Create\n      config:\n        elements: [1, 2, 3]\n    - type: LogForTesting"))
+            .build();
+
+        var exception = assertThrows(IllegalArgumentException.class, () -> task.run(contextFor(task)));
+        assertTrue(exception.getMessage().contains("DIRECT"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("sdk: PYTHON"), exception.getMessage());
+    }
+
+    @Test
+    void javaSdkWithDefaultRunnerIsRefused() throws Exception {
+        var task = RunPipeline.builder()
+            .id(IdUtils.create())
+            .type(RunPipeline.class.getName())
+            .sdk(Property.ofValue(BeamSDK.JAVA))
+            .definition(Property.ofValue("pipeline:\n  type: chain\n  transforms:\n    - type: Create\n      config:\n        elements: [1, 2, 3]\n    - type: LogForTesting"))
+            .build();
+
+        var exception = assertThrows(IllegalArgumentException.class, () -> task.run(contextFor(task)));
+        assertTrue(exception.getMessage().contains("DIRECT"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("sdk: PYTHON"), exception.getMessage());
+    }
+
+    @Test
     void pythonSdkStillShellQuotesOptionValues() throws Exception {
         var bin = Files.createTempDirectory("fake-python");
         var python = Files.writeString(bin.resolve("python3"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/args.txt\"\n");

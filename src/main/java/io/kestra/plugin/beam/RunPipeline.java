@@ -59,7 +59,7 @@ import lombok.experimental.SuperBuilder;
         Runs an Apache Beam pipeline with strict separation between SDK, runner, and execution mode.
 
         ### Supported SDKs
-        - **JAVA**: Executes directly using the chosen runner (Flink, Spark, etc.).
+        - **JAVA**: Executes directly using the chosen runner (Flink, Spark or Dataflow).
         - **PYTHON**: Runs via the Beam YAML framework or as a portable pipeline.
 
         ### Execution Modes & Containers Topology
@@ -93,28 +93,6 @@ import lombok.experimental.SuperBuilder;
                   - id: run
                     type: io.kestra.plugin.beam.RunPipeline
                     sdk: PYTHON
-                    beamRunner: DIRECT
-                    definition: |
-                      pipeline:
-                        type: chain
-                        transforms:
-                          - type: Create
-                            config:
-                              elements: [1,2,3]
-                          - type: LogForTesting
-                """
-        ),
-        @Example(
-            title = "Direct runner with Java SDK (needs Python 3 with `venv` support on the worker)",
-            full = true,
-            code = """
-                id: beam_direct_java
-                namespace: company.team
-
-                tasks:
-                  - id: run
-                    type: io.kestra.plugin.beam.RunPipeline
-                    sdk: JAVA
                     beamRunner: DIRECT
                     definition: |
                       pipeline:
@@ -177,6 +155,7 @@ import lombok.experimental.SuperBuilder;
 public class RunPipeline extends AbstractExecScript implements io.kestra.core.models.tasks.RunnableTask<ScriptOutput> {
 
     private static final String DEFAULT_IMAGE = "apache/beam_python3.11_sdk:latest";
+    private static final String JAVA_DIRECT_UNSUPPORTED = "`sdk: JAVA` cannot be used with `beamRunner: DIRECT`: Beam expands the YAML definition into Python-backed transforms, and these can't run on the Java DirectRunner. Use `sdk: PYTHON`, or a portable runner (`FLINK`, `SPARK` or `DATAFLOW`).";
     private static final String PYTHON_VENV_REQUIRED = "The Java SDK needs Python 3 with `venv` support on the Kestra worker: Beam starts a Python service to read the YAML definition, and its virtual environment could not be created. On Debian and Ubuntu, install `python3-venv` on the worker, or use `sdk: PYTHON`.";
 
     private enum ExecutionMode {
@@ -198,7 +177,7 @@ public class RunPipeline extends AbstractExecScript implements io.kestra.core.mo
         description = """
             Determines the execution environment.
             - **PYTHON**: Uses the Beam Python SDK. Supports Beam YAML pipelines. Requires a portable runner (like Flink or Spark) for distributed execution.
-            - **JAVA**: Uses the Beam Java SDK, in the Kestra worker process. Beam reads the YAML definition through a Python service, so the worker needs Python 3 with `venv` support (`python3-venv` on Debian and Ubuntu) and access to PyPI on the first run.
+            - **JAVA**: Uses the Beam Java SDK, in the Kestra worker process. Beam reads the YAML definition through a Python service, so the worker needs Python 3 with `venv` support (`python3-venv` on Debian and Ubuntu) and access to PyPI on the first run. Not supported with `beamRunner: DIRECT`.
             """
     )
     @NotNull
@@ -210,7 +189,7 @@ public class RunPipeline extends AbstractExecScript implements io.kestra.core.mo
         title = "Beam runner to execute the job",
         description = """
             The execution engine that will run your pipeline.
-            - **DIRECT**: Runs the pipeline locally inside the Kestra task container. Best for development or small datasets.
+            - **DIRECT**: Runs the pipeline locally inside the Kestra task container. Best for development or small datasets. Requires `sdk: PYTHON`.
             - **FLINK / SPARK / DATAFLOW**: Distributed runners. For Python, these require a JobServer (Portable mode) to bridge the Python code with the Java-based execution engine
             """
     )
@@ -267,7 +246,7 @@ public class RunPipeline extends AbstractExecScript implements io.kestra.core.mo
         ExecutionMode mode = resolveExecutionMode(sdk, runner);
         Map<String, String> opts = runContext.render(this.options).asMap(String.class, String.class);
 
-        validateConfiguration(mode, opts);
+        validateConfiguration(mode, runner, opts);
 
         String yaml = loadDefinition(runContext);
         RunnerConfigHolder cfg = resolveRunnerOptions(runContext, runner);
@@ -307,7 +286,11 @@ public class RunPipeline extends AbstractExecScript implements io.kestra.core.mo
         return ExecutionMode.PYTHON_PORTABLE;
     }
 
-    private void validateConfiguration(ExecutionMode mode, Map<String, String> opts) {
+    private void validateConfiguration(ExecutionMode mode, BeamRunner runner, Map<String, String> opts) {
+        if (mode == ExecutionMode.JAVA_CLASSIC && runner == BeamRunner.DIRECT) {
+            throw new IllegalArgumentException(JAVA_DIRECT_UNSUPPORTED);
+        }
+
         boolean hasEnv = opts.containsKey("environment_type");
 
         if (mode == ExecutionMode.PYTHON_PORTABLE && !hasEnv) {
