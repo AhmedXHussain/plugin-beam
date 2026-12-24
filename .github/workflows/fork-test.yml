@@ -33,7 +33,7 @@ jobs:
     steps:
       - run: |
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends git curl ca-certificates unzip python3 python3-venv
+          apt-get install -y -qq --no-install-recommends git curl ca-certificates unzip python3 python3-venv openjdk-21-jdk-headless
       - uses: actions/checkout@v4
         with:
           ref: fix/java-sdk-python-venv
@@ -43,10 +43,6 @@ jobs:
           ref: ci-test
           path: ci
           persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
       - run: |
           cp ci/src/test/java/io/kestra/plugin/beam/TmpJavaSdkRealRunTest.java src/test/java/io/kestra/plugin/beam/
           rm -rf ci
