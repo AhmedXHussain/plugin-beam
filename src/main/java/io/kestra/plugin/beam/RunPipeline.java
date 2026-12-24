@@ -155,7 +155,7 @@ import lombok.experimental.SuperBuilder;
 public class RunPipeline extends AbstractExecScript implements io.kestra.core.models.tasks.RunnableTask<ScriptOutput> {
 
     private static final String DEFAULT_IMAGE = "apache/beam_python3.11_sdk:latest";
-    private static final String JAVA_DIRECT_UNSUPPORTED = "`sdk: JAVA` cannot be used with `beamRunner: DIRECT`: Beam expands the YAML definition into Python-backed transforms, and these can't run on the Java DirectRunner. Use `sdk: PYTHON`, or a portable runner (`FLINK`, `SPARK` or `DATAFLOW`).";
+    private static final String JAVA_DIRECT_UNSUPPORTED = "`sdk: JAVA` cannot be used with `beamRunner: DIRECT`: Beam expands the YAML definition into Python-backed transforms, and these can't run on the Java DirectRunner. Use `sdk: PYTHON`.";
     private static final String PYTHON_VENV_REQUIRED = "The Java SDK needs Python 3 with `venv` support on the Kestra worker: Beam starts a Python service to read the YAML definition, and its virtual environment could not be created. On Debian and Ubuntu, install `python3-venv` on the worker, or use `sdk: PYTHON`.";
 
     private enum ExecutionMode {
